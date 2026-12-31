@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import * as http from "node:http";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
 import { ensureToken } from "../daemon/policy.js";
 import { callDaemon, museConfigDir } from "../shared/daemon-client.js";
 import { DAEMON_VERSION } from "../shared/types.js";
@@ -270,7 +269,8 @@ async function main(): Promise<void> {
   process.on("SIGTERM", shutdown);
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// CJS output (same main-guard pattern as src/daemon/index.ts).
+if (require.main === module) {
   main().catch((error) => {
     console.error("[muse-mcp] failed to start:", error instanceof Error ? error.message : error);
     process.exit(1);
