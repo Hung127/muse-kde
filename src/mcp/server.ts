@@ -215,12 +215,21 @@ export function startMcpServer(opts: McpServerOptions): Promise<McpServerHandle>
             return;
           }
           const result = await call<unknown>(mapped.endpoint, mapped.body, mapped.timeoutMs);
-          const content: Record<string, unknown>[] = [{ type: "text", text: JSON.stringify(result) }];
-          const thumb = (result as Record<string, unknown> | null)?.thumbnail_base64;
-          if (typeof thumb === "string") {
+          // Keep base64 thumbnails in exactly one place (the image block) so
+          // large screenshots are not tripled through the tunnel.
+          let structured: unknown = result;
+          let thumb: unknown;
+          if (result !== null && typeof result === "object") {
+            const rec = { ...(result as Record<string, unknown>) };
+            thumb = rec.thumbnail_base64;
+            delete rec.thumbnail_base64;
+            structured = rec;
+          }
+          const content: Record<string, unknown>[] = [{ type: "text", text: JSON.stringify(structured) }];
+          if (typeof thumb === "string" && thumb.length <= 1_000_000) {
             content.push({ type: "image", data: thumb, mimeType: "image/png" });
           }
-          sendJson(res, 200, rpcResult(id, { content, structuredContent: result, isError: false }));
+          sendJson(res, 200, rpcResult(id, { content, structuredContent: structured, isError: false }));
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           sendJson(res, 200, rpcResult(id, toolErrorResult(message)));
@@ -259,7 +268,8 @@ async function main(): Promise<void> {
   const handle = await startMcpServer({
     port: Number.isFinite(port) ? port : DEFAULT_PORT,
     mcpToken,
-    readOnly: process.env.MUSE_MCP_READ_ONLY === "1",
+    // Secure default: read-only unless explicitly opted out with MUSE_MCP_READ_ONLY=0.
+    readOnly: process.env.MUSE_MCP_READ_ONLY !== "0",
   });
   console.log(`[muse-mcp] listening on ${handle.url} (loopback only)`);
   const shutdown = () => {

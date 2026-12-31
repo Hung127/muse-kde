@@ -107,6 +107,16 @@ describe("MCP adapter protocol", () => {
     const { json } = await post(rpc(5, "tools/call", { name: "screenshot", arguments: {} }));
     const image = json.result.content.find((c: any) => c.type === "image");
     expect(image).toEqual({ type: "image", data: "AA==", mimeType: "image/png" });
+    // thumbnail base64 must not be duplicated into text/structured copies
+    expect(json.result.structuredContent.thumbnail_base64).toBeUndefined();
+    expect(json.result.content[0].text).not.toContain("AA==");
+  });
+
+  it("blocks mutating tools/call in read-only mode without calling the daemon", async () => {
+    const { json } = await post(rpc(7, "tools/call", { name: "run", arguments: { argv: ["ls"] } }));
+    expect(json.result.isError).toBe(true);
+    expect(json.result.content[0].text).toContain("read-only");
+    expect(calls).toHaveLength(0);
   });
 
   it("rejects malformed JSON with -32700", async () => {

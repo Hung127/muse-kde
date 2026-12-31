@@ -24,6 +24,24 @@ export function parseQuickTunnelUrl(text: string): string | null {
   return match ? match[0] : null;
 }
 
+/** Secure default: read-only unless writes are explicitly opted into. */
+export function resolveReadOnly(
+  argv: readonly string[] = process.argv,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  if (argv.includes("--allow-writes")) return false;
+  if (env.MUSE_MCP_READ_ONLY === "0") return false;
+  return true;
+}
+
+/** Never print the token value off-TTY (systemd journal would persist it). */
+export function formatTokenInstruction(token: string, tokenPath: string, isTTY: boolean): string {
+  if (isTTY) {
+    return `  MCP token (paste into Muse's secure credential prompt, NOT into chat): ${token}`;
+  }
+  return `  MCP token: read ${tokenPath} (mode 0600) and paste it into Muse's secure credential prompt, NOT into chat`;
+}
+
 function statePath(): string {
   return path.join(museStateDir(), "quick-tunnel.json");
 }
@@ -60,6 +78,7 @@ function waitForExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
 }
 
 async function terminateChild(child: ChildProcess): Promise<void> {
+  if (!child.pid) return;
   if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
   if (!(await waitForExit(child, 3000))) {
@@ -70,8 +89,9 @@ async function terminateChild(child: ChildProcess): Promise<void> {
 
 async function main(): Promise<void> {
   const configDir = museConfigDir();
-  const mcpToken = ensureToken(path.join(configDir, "mcp-token"), configDir);
-  const readOnly = process.argv.includes("--read-only") || process.env.MUSE_MCP_READ_ONLY === "1";
+  const tokenPath = path.join(configDir, "mcp-token");
+  const mcpToken = ensureToken(tokenPath, configDir);
+  const readOnly = resolveReadOnly();
   const envPort = Number(process.env.MUSE_MCP_PORT ?? 8766);
   const port = Number.isFinite(envPort) ? envPort : 8766;
 
@@ -90,14 +110,20 @@ async function main(): Promise<void> {
   });
 
   let shuttingDown = false;
-  let ready = false;
+  let cleanupPromise: Promise<never> | null = null;
 
-  const cleanup = async (exitCode: number): Promise<never> => {
-    shuttingDown = true;
-    await terminateChild(child);
-    if (child.pid) removeStateIfMatches(child.pid);
-    await adapter.close();
-    process.exit(exitCode);
+  // Single-flight: signal handler, child-exit handler, and error paths race here.
+  const cleanup = (exitCode: number): Promise<never> => {
+    if (!cleanupPromise) {
+      cleanupPromise = (async (): Promise<never> => {
+        shuttingDown = true;
+        await terminateChild(child);
+        if (child.pid) removeStateIfMatches(child.pid);
+        await adapter.close();
+        process.exit(exitCode);
+      })();
+    }
+    return cleanupPromise;
   };
 
   process.on("SIGINT", () => void cleanup(0));
@@ -120,10 +146,17 @@ async function main(): Promise<void> {
     const timer = setTimeout(() => {
       reject(new Error("timed out waiting for cloudflared to print a trycloudflare URL"));
     }, 30_000);
+    let found = false;
     const onData = (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+      if (found) {
+        // Post-ready: forward diagnostics instead of buffering forever.
+        process.stderr.write(chunk);
+        return;
+      }
+      buffer = (buffer + chunk.toString("utf8")).slice(-8192);
       const url = parseQuickTunnelUrl(buffer);
       if (url) {
+        found = true;
         clearTimeout(timer);
         resolve(url);
       }
@@ -140,23 +173,25 @@ async function main(): Promise<void> {
     throw error; // unreachable: cleanup exits
   });
 
-  ready = true;
-  void ready;
   const publicUrl = `${publicBase}/mcp`;
-  if (child.pid) {
-    writeState({
-      url: publicUrl,
-      pid: child.pid,
-      startedAt: new Date().toISOString(),
-      readOnly,
-      port: adapter.port,
-    });
+  try {
+    if (child.pid) {
+      writeState({
+        url: publicUrl,
+        pid: child.pid,
+        startedAt: new Date().toISOString(),
+        readOnly,
+        port: adapter.port,
+      });
+    }
+  } catch (error) {
+    console.error(`[muse-mcp] failed to write tunnel state: ${error instanceof Error ? error.message : String(error)}`);
+    await cleanup(1);
   }
 
   console.log("\n[muse-mcp] Quick Tunnel ready:");
   console.log(`  MCP URL: ${publicUrl}`);
-  console.log("  MCP token (paste into Muse's secure credential prompt, NOT into chat):");
-  console.log(`  ${mcpToken}`);
+  console.log(formatTokenInstruction(mcpToken, tokenPath, process.stdout.isTTY === true));
   console.log("\nPaste this prompt into a muse.ai chat to create the connector:\n");
   console.log(
     `Create a custom connector named "Muse Fedora PC". It is a remote MCP server: transport Streamable HTTP, URL ${publicUrl}. Authenticate with a bearer token: ask me for it through your secure credential prompt, never ask me to paste it into chat. Once connected, list the tools and run health. Do not take any write or input action yet.`,
