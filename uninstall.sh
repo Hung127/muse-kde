@@ -18,19 +18,22 @@ ask() {
 echo "==> Stopping daemon service"
 systemctl --user disable --now muse-daemon.service 2>/dev/null || true
 rm -f "$HOME/.config/systemd/user/muse-daemon.service"
+systemctl --user disable --now muse-mcp.service 2>/dev/null || true
+rm -f "$HOME/.config/systemd/user/muse-mcp.service"
 systemctl --user daemon-reload 2>/dev/null || true
 
 echo "==> Removing app files"
 rm -f "$HOME/.local/bin/muse-fedora.AppImage"
 rm -f "$HOME/.local/share/applications/muse-fedora.desktop"
 rm -f "$HOME/.local/share/icons/hicolor/512x512/apps/muse-fedora.png"
+rm -rf "$SHARE_DIR/daemon/mcp"
 rm -rf "$SHARE_DIR/daemon"
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
-if ask "Delete your config + token ($CONFIG_DIR)?"; then
+if ask "Delete your config + tokens (daemon + MCP) ($CONFIG_DIR)?"; then
   rm -rf "$CONFIG_DIR"
 fi
-if ask "Delete daemon state, screenshots, and audit log ($STATE_DIR)?"; then
+if ask "Delete daemon state, screenshots, audit log, and Quick Tunnel state ($STATE_DIR)?"; then
   rm -rf "$STATE_DIR"
 fi
 if ask "Delete the Muse login profile ($SHARE_DIR/app)? You will have to sign in again if you reinstall."; then

@@ -1,0 +1,16 @@
+[Unit]
+Description=Muse MCP adapter with Cloudflare Quick Tunnel
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node %h/.local/share/muse-fedora/daemon/mcp/quick-start.js
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=MUSE_MCP_READ_ONLY=1
+
+[Install]
+WantedBy=graphical-session.target
