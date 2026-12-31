@@ -82,6 +82,8 @@ With the landing page loaded, hardware acceleration on the Intel Iris Plus (Wayl
 
 Lets the Muse model on muse.ai control this PC through a Muse **custom connector**, instead of the in-page `window.museLocal` bridge (which only page JavaScript can call). Verified end-to-end on the target machine (local + through a live Quick Tunnel): connector creation, `tools/list`, `health`, file listing, sensitive-path denial, write/shell mapping, and audit logging.
 
+**End-user setup guide: [docs/mcp-quick-tunnel.md](docs/mcp-quick-tunnel.md)** — prerequisites through daily use and troubleshooting, written to be followed step-by-step by a non-developer.
+
 ### Architecture
 
 ```
