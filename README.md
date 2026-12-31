@@ -32,6 +32,8 @@ npm run dev      # builds with tsc and opens the Electron window
 npm run build    # tsc -p tsconfig.json
 npm start        # runs the built output (electron .)
 npm test         # vitest (tests arrive in Phase 2)
+npm run mcp        # loopback MCP adapter only (127.0.0.1:8766)
+npm run mcp:quick  # MCP adapter + Cloudflare Quick Tunnel (ephemeral URL)
 npm run dist     # electron-builder AppImage + rpm (Phase 5)
 ```
 
@@ -76,6 +78,12 @@ With the landing page loaded, hardware acceleration on the Intel Iris Plus (Wayl
 - Tray, hide/show/quit, close-to-tray, and notifications: verified as described above.
 - Sign-in persistence across restart: **pending**. The Electron app is currently on the logged-out muse.ai landing page; signing in must be done in the Muse window (not in a separate browser). After the owner signs in, quit via tray `Quit`, relaunch (`npm run dev` or `npm start`), and confirm the app is still signed in; then record the signed-in RAM figures.
 
+## Muse connector via Cloudflare Quick Tunnel (optional)
+
+The daemon (`src/daemon`, loopback `127.0.0.1:8765`) can be reached by the Muse model on muse.ai through a local MCP adapter (`src/mcp`, loopback `127.0.0.1:8766`) exposed temporarily by a Cloudflare Quick Tunnel. The tunnel forwards only the adapter — the daemon port and its token are never exposed. The adapter uses a separate token (`~/.config/muse-fedora/mcp-token`, mode `0600`); daemon policy, confirmations, and the audit log still gate every action.
+
+Prerequisites: daemon running (`systemctl --user start muse-daemon`), `cloudflared` installed, and a Muse account that can create custom connectors. Start it with `systemctl --user start muse-mcp` (read-only) or `npm run mcp:quick`. It prints a `https://<random>.trycloudflare.com/mcp` URL and a setup prompt; paste that prompt into a muse.ai chat to create the **Muse Fedora PC** custom connector. Enter the MCP token only in Muse's secure credential prompt — never paste it into chat text. First test read-only: ask Muse to list tools and run `health`. The public URL is reachable by anyone who knows it, so the adapter token is required; the URL also **changes on every restart**, after which the connector URL in Muse must be updated. Kill switch: `systemctl --user stop muse-mcp` (stops adapter and tunnel together).
+
 ## KDE/Wayland notes for later phases
 
 - KWin scripting is available through D-Bus `org.kde.KWin` `org.kde.kwin.Scripting` (`loadScript`, `run` on `/Scripting/ScriptN`, `unloadScript`, `start`). `print()` is not visible in the journal, but `console.info()` appears in `journalctl --user` (do not rely on `-u plasma-kwin_wayland.service`; filter recent user journal lines). Unload scripts after one-shot use, since `start()` runs all loaded scripts.
@@ -84,5 +92,5 @@ With the landing page loaded, hardware acceleration on the Intel Iris Plus (Wayl
 ## Notes
 
 - Electron downloads its binary lazily on first run (`node_modules/electron/dist`).
-- The daemon is not implemented yet; the tray shows `Daemon: offline` and `Stop daemon` attempts `systemctl --user stop muse-daemon`.
+- The daemon is implemented (`src/daemon`, systemd user service `muse-daemon`); the tray shows its status and `Stop daemon` attempts `systemctl --user stop muse-daemon`. The optional Quick Tunnel MCP service is `muse-mcp` (see above) and is not enabled by the installer.
 - `npm audit` reports dev-only transitive advisories in electron-builder's dependency tree; revisit in Phase 5 (do not use `npm audit fix --force`, which downgrades electron-builder).
