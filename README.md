@@ -80,9 +80,62 @@ With the landing page loaded, hardware acceleration on the Intel Iris Plus (Wayl
 
 ## Muse connector via Cloudflare Quick Tunnel (optional)
 
-The daemon (`src/daemon`, loopback `127.0.0.1:8765`) can be reached by the Muse model on muse.ai through a local MCP adapter (`src/mcp`, loopback `127.0.0.1:8766`) exposed temporarily by a Cloudflare Quick Tunnel. The tunnel forwards only the adapter — the daemon port and its token are never exposed. The adapter uses a separate token (`~/.config/muse-fedora/mcp-token`, mode `0600`); daemon policy, confirmations, and the audit log still gate every action.
+Lets the Muse model on muse.ai control this PC through a Muse **custom connector**, instead of the in-page `window.museLocal` bridge (which only page JavaScript can call). Verified end-to-end on the target machine (local + through a live Quick Tunnel): connector creation, `tools/list`, `health`, file listing, sensitive-path denial, write/shell mapping, and audit logging.
 
-Prerequisites: daemon running (`systemctl --user start muse-daemon`), `cloudflared` installed, and a Muse account that can create custom connectors. Start it with `systemctl --user start muse-mcp` or `npm run mcp:quick`. Both are **read-only by default** (only `health`/`readFile`/`listDir`/`screenshot`/`listWindows`); enable mutating tools only after verifying the connector by setting `MUSE_MCP_READ_ONLY=0` (or passing `--allow-writes` to `quick-start`), and check `journalctl --user -u muse-mcp` for the URL/state under systemd (the token value is printed only on a TTY, never to the journal). It prints a `https://<random>.trycloudflare.com/mcp` URL and a setup prompt; paste that prompt into a muse.ai chat to create the **Muse Fedora PC** custom connector. Enter the MCP token only in Muse's secure credential prompt — never paste it into chat text. First test read-only: ask Muse to list tools and run `health`. The public URL is reachable by anyone who knows it, so the adapter token is required; the URL also **changes on every restart**, after which the connector URL in Muse must be updated. Kill switch: `systemctl --user stop muse-mcp` (stops adapter and tunnel together).
+### Architecture
+
+```
+muse.ai cloud ──HTTPS MCP──▶ https://<random>.trycloudflare.com/mcp   (Cloudflare edge)
+  ──encrypted tunnel (outbound from this PC)──▶ cloudflared (system binary, spawned by supervisor)
+  ──http://127.0.0.1:8766/mcp──▶ MCP adapter (src/mcp/server.ts, separate MCP token)
+  ──http://127.0.0.1:8765──▶ daemon (src/daemon, existing token, policy/audit/confirmations unchanged)
+```
+
+| Piece | Value |
+|---|---|
+| Daemon | `127.0.0.1:8765`, token `~/.config/muse-fedora/token` (never exposed) |
+| MCP adapter | `127.0.0.1:8766`, token `~/.config/muse-fedora/mcp-token` (mode `0600`, given to Muse's Secure Credentials Store) |
+| Tunnel runtime state | `~/.local/state/muse-fedora/quick-tunnel.json` (mode `0600`, URL/PID only — no tokens) |
+| Tools (16) | `health`, `run`, `readFile`, `writeFile`, `listDir`, `screenshot`, `notify`, `listWindows`, `activateWindow`, `moveWindow`, `resizeWindow`, `closeWindow`, `click`, `type`, `key`, `scroll` (definitions in `src/mcp/tools.ts`) |
+
+### Setup
+
+Prerequisites: daemon running, `cloudflared` installed, `policy.json` present, and a Muse account that can create custom connectors.
+
+```bash
+# daemon: via systemd if installed, otherwise in a foreground terminal
+systemctl --user start muse-daemon        # or: npm run build && npm run daemon
+ls ~/.config/muse-fedora/policy.json      # if missing: cp config/policy.example.json ~/.config/muse-fedora/policy.json
+
+# tunnel supervisor (foreground dev run, token printed once on the TTY)
+npm run mcp:quick
+# …or as a service (installed but not enabled by install.sh):
+systemctl --user start muse-mcp
+journalctl --user -u muse-mcp -f          # URL/state for the service path; token is never journaled
+```
+
+The supervisor health-checks the daemon, starts the adapter, spawns `cloudflared tunnel --url http://127.0.0.1:8766`, and prints a setup prompt. Paste it into a muse.ai chat to create the **Muse Fedora PC** custom connector (Streamable HTTP). Enter the MCP token only in Muse's secure credential prompt — never in chat text (`cat ~/.config/muse-fedora/mcp-token` under systemd).
+
+### Testing checklist
+
+1. Ask Muse to list connector tools → in read-only mode exactly: `health`, `readFile`, `listDir`, `screenshot`, `listWindows`.
+2. `health` → version + capabilities reflect `policy.json`.
+3. `listDir` on an allowed dir succeeds; `readFile` on `~/.ssh/…` fails with `policy_denied: sensitive_path`.
+4. `tail -20 ~/.local/state/muse-fedora/audit.log` shows the calls, with no token strings.
+5. Ctrl+C the supervisor (or `systemctl --user stop muse-mcp`) → a follow-up Muse tool call fails; the URL is dead.
+
+### Enabling write/input tools
+
+Both start paths are **read-only by default**. After the checklist passes, opt in with `MUSE_MCP_READ_ONLY=0 npm run mcp:quick` (or `--allow-writes`). The daemon policy still gates every call: e.g. `window_control.enabled` / `input_control.enabled` in `policy.json` must be `true` (restart the daemon after editing — no tunnel restart needed) or calls return `policy_denied: … is disabled in policy`. First synthetic-input use pops KDE's RemoteDesktop approval dialog. Destructive actions stay subject to daemon confirmations (`confirm_patterns`, overwrite/type/close confirmations).
+
+### Security notes & limitations
+
+- The Quick Tunnel URL is public and reachable by anyone who knows it; the separate MCP token is the only gate in front of the adapter. Treat the URL and token as secrets. Cloudflare's edge sees MCP plaintext (tool args/results) in transit.
+- **URL changes on every restart** — update the connector URL in Muse after each supervisor restart. The PC must be on, with daemon + adapter + tunnel running.
+- Screenshot capture currently shells out to **Spectacle** (`spectacle -b -n …`); Flameshot is not supported by the daemon. Install `spectacle` for the `screenshot` tool; manual Flameshot use is unaffected.
+- Some resolvers fail to resolve `*.trycloudflare.com` locally (observed on the target machine); muse.ai resolves it server-side. For local checks use `dig +short @1.1.1.1 <host>` with `curl --resolve <host>:443:<ip>`.
+- Transport is a minimal stateless MCP subset (POST JSON-RPC, `GET /mcp` → 405). If a future Muse client requires sessions/SSE, replace the transport in `src/mcp/server.ts` with the official MCP SDK.
+- Rotate the MCP token by deleting `~/.config/muse-fedora/mcp-token` and restarting the supervisor, then update Muse's stored credential. Kill switch: `systemctl --user stop muse-mcp` (or Ctrl+C), which also stops `cloudflared`.
 
 ## KDE/Wayland notes for later phases
 
