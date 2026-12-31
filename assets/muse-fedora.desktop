@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Muse
+GenericName=Muse
+Comment=Muse (muse.ai) desktop app with local machine-control daemon
+Exec=muse-fedora %U
+Icon=muse-fedora
+Terminal=false
+Categories=Network;Chat;
+Keywords=muse;ai;chat;
+StartupWMClass=muse-fedora
+StartupNotify=true
+
+[Desktop Action toggle]
+Name=Show or hide Muse
+Exec=muse-fedora --toggle
+Icon=muse-fedora

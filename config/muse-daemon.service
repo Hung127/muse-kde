@@ -1,0 +1,15 @@
+[Unit]
+Description=Muse machine-control daemon (owner-controlled, loopback only)
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/node %h/.local/share/muse-fedora/daemon/daemon/index.js
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=graphical-session.target

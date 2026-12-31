@@ -1,0 +1,33 @@
+{
+  "$comment": "Shipped example policy. window_control and input_control are DISABLED here. The owner's personal ~/.config/muse-fedora/policy.json enables them because the owner explicitly authorized controlling apps on his own machine. Set any enabled switch to false to turn that capability off; the daemon must be restarted after editing this file.",
+  "version": 1,
+  "daemon": { "host": "127.0.0.1", "port": 8765 },
+  "shell": {
+    "enabled": true,
+    "allow_shell": false,
+    "allowed_dirs": ["~/workspace", "~/Documents"],
+    "confirm_patterns": ["rm ", "mv ", "chmod", "dnf install"],
+    "timeout_seconds": 60,
+    "max_output_bytes": 200000
+  },
+  "files": {
+    "enabled": true,
+    "read_only": false,
+    "allowed_dirs": ["~/workspace", "~/Documents"],
+    "max_file_bytes": 5000000,
+    "confirm_overwrite": true
+  },
+  "screenshot": { "enabled": true },
+  "notifications": { "enabled": true },
+  "window_control": {
+    "enabled": false,
+    "allowed_apps": [],
+    "confirm_close": true
+  },
+  "input_control": {
+    "enabled": false,
+    "confirm_type": true,
+    "confirm_click": false,
+    "allow_ydotool_fallback": false
+  }
+}

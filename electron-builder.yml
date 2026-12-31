@@ -1,0 +1,58 @@
+appId: io.github.maixuandan.muse-fedora
+productName: Muse
+copyright: Unofficial community wrapper; not affiliated with Meta.
+
+files:
+  - dist/**
+  - assets/**
+  - package.json
+
+# The daemon ships alongside the app (plain JS + pure-JS dbus-next). The
+# personal install (install.sh) copies the same files to
+# ~/.local/share/muse-fedora/daemon/, where the systemd user service runs
+# them with the system Node (/usr/bin/node), independent of Electron.
+extraResources:
+  - from: dist/daemon
+    to: daemon/daemon
+    filter:
+      - "**/*.js"
+  - from: dist/shared
+    to: daemon/shared
+    filter:
+      - "**/*.js"
+  - from: node_modules/dbus-next
+    to: daemon/node_modules/dbus-next
+    filter:
+      - "**/*"
+      - "!test/**"
+      - "!**/*.map"
+
+linux:
+  target:
+    - AppImage
+    - rpm
+  category: Network
+  maintainer: maixuandan
+  description: Unofficial Muse (muse.ai) desktop wrapper for Fedora KDE with an owner-controlled local daemon. Not affiliated with Meta.
+  icon: assets/icon.png
+  executableName: muse-fedora
+  syncDesktopName: true
+  desktop:
+    entry:
+      Name: Muse
+      Comment: Muse (muse.ai) desktop app with local machine-control daemon
+      Categories: Network;Chat;
+      Keywords: muse;ai;chat;
+
+rpm:
+  packageName: muse-fedora
+  depends:
+    - libnotify
+    - spectacle
+    - xdg-desktop-portal-kde
+    - ydotool
+    - wl-clipboard
+    - nodejs24
+
+appImage:
+  artifactName: muse-fedora-${version}.AppImage

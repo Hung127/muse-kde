@@ -1,0 +1,33 @@
+# Secrets and private state — never commit
+token
+portal-token
+*.token
+audit.log
+audit.log.*
+
+# Muse persistent browser session data
+profile/
+partitions/
+.local/
+
+# Build output and dependencies
+node_modules/
+dist/
+dist-electron/
+release/
+out/
+*.AppImage
+*.rpm
+*.deb
+
+# Python leftovers (not used by v2)
+__pycache__/
+*.py[cod]
+
+# Test / tooling caches
+.vitest/
+coverage/
+
+# Editors / OS
+*.swp
+.DS_Store
